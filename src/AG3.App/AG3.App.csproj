@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>AG3.App</RootNamespace>
+    <AssemblyName>AG3</AssemblyName>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <Prefer32Bit>false</Prefer32Bit>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AG3.Core\AG3.Core.csproj" />
+    <ProjectReference Include="..\AG3.Data\AG3.Data.csproj" />
+    <ProjectReference Include="..\AG3.Reports\AG3.Reports.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!--
+    O pacote nativo do SQLite (SQLite.Interop.dll, em subpastas x86/x64) é copiado para a
+    saída do "dotnet build" normalmente, mas o "dotnet publish" não o inclui (problema
+    conhecido do Stub.System.Data.SQLite.Core.NetFramework com publish de projetos SDK-style).
+    Sem isso, o app abriria e travaria ao tentar usar o banco de dados. Este target copia as
+    pastas x86/x64 do diretório de build para o diretório publicado, depois do publish.
+  -->
+  <Target Name="CopiarSQLiteNativoAposPublish" AfterTargets="Publish">
+    <ItemGroup>
+      <SqliteNativoX86 Include="$(OutDir)x86\**" />
+      <SqliteNativoX64 Include="$(OutDir)x64\**" />
+    </ItemGroup>
+    <Copy SourceFiles="@(SqliteNativoX86)" DestinationFolder="$(PublishDir)x86\%(RecursiveDir)" />
+    <Copy SourceFiles="@(SqliteNativoX64)" DestinationFolder="$(PublishDir)x64\%(RecursiveDir)" />
+  </Target>
+
+</Project>
