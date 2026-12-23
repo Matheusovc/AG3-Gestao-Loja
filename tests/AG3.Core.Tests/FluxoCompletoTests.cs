@@ -219,6 +219,127 @@ namespace AG3.Core.Tests
         }
 
         [TestMethod]
+        public void VendaSemCadastro_RegistraSemMexerNoEstoque()
+        {
+            var vendas = new VendaService();
+
+            // Item sem ProdutoId (sem cadastro): não existe produto no estoque.
+            var registrada = vendas.FinalizarVenda(new Venda
+            {
+                ClienteNome = "Maria",
+                Itens = { new VendaItem { ProdutoId = null, CodigoProduto = "", NomeProduto = "Camisa avulsa", Quantidade = 2, PrecoUnitario = 50m, PrecoCustoUnitario = 20m } },
+                Pagamentos = { new VendaPagamento { FormaPagamento = FormaPagamento.Dinheiro, Valor = 100m } }
+            });
+
+            Assert.IsTrue(registrada.NumeroVenda > 0);
+            Assert.AreEqual(100m, registrada.ValorTotal);
+
+            // Relê do banco: o item volta com ProdutoId nulo e os dados preservados.
+            var relida = vendas.ObterVenda(registrada.Id);
+            Assert.AreEqual(1, relida.Itens.Count);
+            Assert.IsNull(relida.Itens[0].ProdutoId);
+            Assert.IsTrue(relida.Itens[0].SemCadastro);
+            Assert.AreEqual("Camisa avulsa", relida.Itens[0].NomeProduto);
+        }
+
+        [TestMethod]
+        public void VendaSemCadastro_EntraNoFechamentoDeCaixa()
+        {
+            var vendas = new VendaService();
+            var caixa = new CaixaService();
+
+            vendas.FinalizarVenda(new Venda
+            {
+                Itens = { new VendaItem { ProdutoId = null, CodigoProduto = "", NomeProduto = "Boné avulso", Quantidade = 1, PrecoUnitario = 60m, PrecoCustoUnitario = 25m } },
+                Pagamentos = { new VendaPagamento { FormaPagamento = FormaPagamento.Pix, Valor = 60m } }
+            });
+
+            var fechamento = caixa.FecharCaixa(DateTime.Today);
+
+            Assert.AreEqual(1, fechamento.QuantidadeVendas);
+            Assert.AreEqual(60m, fechamento.FaturamentoTotal);
+            Assert.AreEqual(25m, fechamento.CustoTotal);
+            Assert.AreEqual(35m, fechamento.LucroBruto);
+            Assert.AreEqual(60m, fechamento.TotalPix);
+        }
+
+        [TestMethod]
+        public void Migracao_BancoAntigoComProdutoIdObrigatorio_TornaOpcionalPreservandoVendas()
+        {
+            // Aponta para uma pasta nova e vazia (ignora o banco já criado pelo Setup) para
+            // simular um banco "antigo": VendaItem.ProdutoId NOT NULL com uma venda registrada.
+            var pastaAntiga = Path.Combine(Path.GetTempPath(), "AG3_Migracao_" + Guid.NewGuid().ToString("N"));
+            Database.ConfigurarPastas(Path.Combine(pastaAntiga, "database"), Path.Combine(pastaAntiga, "backups"));
+
+            using (var conn = Database.AbrirConexao())
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE Venda (Id INTEGER PRIMARY KEY AUTOINCREMENT, NumeroVenda INTEGER, DataHora TEXT, ClienteNome TEXT, ValorTotal NUMERIC, CustoTotal NUMERIC, Cancelada INTEGER DEFAULT 0);
+CREATE TABLE Produto (Id INTEGER PRIMARY KEY AUTOINCREMENT, Nome TEXT);
+CREATE TABLE VendaItem (Id INTEGER PRIMARY KEY AUTOINCREMENT, VendaId INTEGER NOT NULL REFERENCES Venda(Id), ProdutoId INTEGER NOT NULL REFERENCES Produto(Id), CodigoProduto TEXT NOT NULL, NomeProduto TEXT NOT NULL, Quantidade INTEGER NOT NULL, PrecoUnitario NUMERIC NOT NULL, PrecoCustoUnitario NUMERIC NOT NULL);
+INSERT INTO Produto (Id, Nome) VALUES (1, 'Produto antigo');
+INSERT INTO Venda (Id, NumeroVenda, DataHora, ValorTotal, CustoTotal) VALUES (1, 1, '2026-01-01T10:00:00', 10, 5);
+INSERT INTO VendaItem (VendaId, ProdutoId, CodigoProduto, NomeProduto, Quantidade, PrecoUnitario, PrecoCustoUnitario) VALUES (1, 1, '1.1.1.M', 'Produto antigo', 1, 10, 5);
+";
+                cmd.ExecuteNonQuery();
+            }
+            Assert.IsTrue(ProdutoIdEhObrigatorio(), "pré-condição: coluna deveria começar obrigatória");
+
+            // Roda a inicialização, que aplica a migração.
+            Database.Inicializar();
+
+            // Agora ProdutoId é opcional, a venda antiga foi preservada, e aceita item avulso.
+            Assert.IsFalse(ProdutoIdEhObrigatorio(), "a migração deveria ter tornado ProdutoId opcional");
+            using (var conn = Database.AbrirConexao())
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "SELECT COUNT(*) FROM VendaItem WHERE NomeProduto = 'Produto antigo'";
+                Assert.AreEqual(1L, (long)cmd.ExecuteScalar(), "a venda antiga deveria ter sido preservada");
+
+                cmd.CommandText = "INSERT INTO VendaItem (VendaId, ProdutoId, CodigoProduto, NomeProduto, Quantidade, PrecoUnitario, PrecoCustoUnitario) VALUES (1, NULL, '', 'avulso', 1, 5, 0)";
+                cmd.ExecuteNonQuery(); // não deve lançar: ProdutoId agora aceita NULL
+            }
+
+            try { Directory.Delete(pastaAntiga, recursive: true); } catch { }
+        }
+
+        private static bool ProdutoIdEhObrigatorio()
+        {
+            using (var conn = Database.AbrirConexao())
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "PRAGMA table_info(VendaItem)";
+                using (var r = cmd.ExecuteReader())
+                    while (r.Read())
+                        if (string.Equals(Convert.ToString(r["name"]), "ProdutoId", StringComparison.OrdinalIgnoreCase))
+                            return Convert.ToInt32(r["notnull"]) == 1;
+            }
+            return false;
+        }
+
+        [TestMethod]
+        public void VendaMista_CatalogoMaisSemCadastro_BaixaSoOEstoqueDoCatalogo()
+        {
+            var estoque = new EstoqueService();
+            var vendas = new VendaService();
+            var produto = CriarProdutoDeTeste(estoque, quantidade: 10, custo: 40m, venda: 100m);
+
+            vendas.FinalizarVenda(new Venda
+            {
+                Itens =
+                {
+                    new VendaItem { ProdutoId = produto.Id, CodigoProduto = produto.Codigo, NomeProduto = produto.Nome, Quantidade = 3, PrecoUnitario = 100m, PrecoCustoUnitario = 40m },
+                    new VendaItem { ProdutoId = null, CodigoProduto = "", NomeProduto = "Meia avulsa", Quantidade = 2, PrecoUnitario = 10m, PrecoCustoUnitario = 4m }
+                },
+                Pagamentos = { new VendaPagamento { FormaPagamento = FormaPagamento.Dinheiro, Valor = 320m } }
+            });
+
+            // Só o produto de catálogo teve baixa de estoque (10 - 3 = 7); o item avulso não.
+            Assert.AreEqual(7, estoque.ObterPorId(produto.Id).QuantidadeEstoque);
+        }
+
+        [TestMethod]
         public void FecharCaixa_ImpedeFecharDuasVezesNoMesmoDia()
         {
             var caixa = new CaixaService();

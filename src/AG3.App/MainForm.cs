@@ -42,6 +42,7 @@ namespace AG3.App
             RegistrarTela("Dashboard", "Dashboard", () => new DashboardView());
             RegistrarTela("Estoque", "Estoque", () => new EstoqueView());
             RegistrarTela("NovaVenda", "Nova Venda", () => new VendaView());
+            RegistrarTela("VendaAvulsa", "Venda sem Cadastro", () => new VendaAvulsaView());
             RegistrarTela("Historico", "Histórico de Vendas", () => new HistoricoVendasView());
             RegistrarTela("Fechamento", "Fechamento de Caixa", () => new FechamentoCaixaView());
             RegistrarTela("Relatorios", "Relatórios", () => new RelatoriosView());
@@ -106,6 +107,7 @@ namespace AG3.App
             AdicionarBotao("Relatorios", "📄  Relatórios");
             AdicionarBotao("Fechamento", "💰  Fechamento de Caixa");
             AdicionarBotao("Historico", "🧾  Histórico de Vendas");
+            AdicionarBotao("VendaAvulsa", "🏷️  Venda sem Cadastro");
             AdicionarBotao("NovaVenda", "🛒  Nova Venda");
             AdicionarBotao("Estoque", "📦  Estoque");
             AdicionarBotao("Dashboard", "🏠  Dashboard");

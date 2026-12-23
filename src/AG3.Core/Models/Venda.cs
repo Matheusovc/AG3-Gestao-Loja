@@ -23,13 +23,16 @@ namespace AG3.Core.Models
     {
         public int Id { get; set; }
         public int VendaId { get; set; }
-        public int ProdutoId { get; set; }
+        // Nulo para itens vendidos "sem cadastro" (fora do estoque): nesse caso não há
+        // Produto ligado e o estoque não é movimentado.
+        public int? ProdutoId { get; set; }
         public string CodigoProduto { get; set; }
         public string NomeProduto { get; set; }
         public int Quantidade { get; set; }
         public decimal PrecoUnitario { get; set; }
         public decimal PrecoCustoUnitario { get; set; }
 
+        public bool SemCadastro => ProdutoId == null;
         public decimal Subtotal => PrecoUnitario * Quantidade;
         public decimal SubtotalCusto => PrecoCustoUnitario * Quantidade;
     }

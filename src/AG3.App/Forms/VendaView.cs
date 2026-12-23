@@ -311,7 +311,7 @@ namespace AG3.App.Forms
                     return;
                 }
 
-                var produto = _produtoRepo.ObterPorId(item.ProdutoId);
+                var produto = _produtoRepo.ObterPorId(item.ProdutoId.Value);
                 if (novaQuantidade > produto.QuantidadeEstoque)
                 {
                     MessageBox.Show($"Estoque disponível para \"{item.NomeProduto}\": {produto.QuantidadeEstoque}.",

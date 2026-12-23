@@ -101,7 +101,9 @@ namespace AG3.Reports
                 foreach (var item in venda.Itens)
                 {
                     y = Texto(gfx, item.NomeProduto, fonteNegrito, margem, y, larguraUtil);
-                    string linhaQtd = $"{item.Quantidade} x {item.PrecoUnitario:0.00}   [{item.CodigoProduto}]";
+                    // Itens sem cadastro não têm código; mostra "s/ cód." no lugar.
+                    string etiqueta = string.IsNullOrWhiteSpace(item.CodigoProduto) ? "s/ cód." : item.CodigoProduto;
+                    string linhaQtd = $"{item.Quantidade} x {item.PrecoUnitario:0.00}   [{etiqueta}]";
                     string valorTotalItem = item.Subtotal.ToString("0.00");
                     DesenharLinhaValor(gfx, linhaQtd, valorTotalItem, fonteNormal, margem, largura - margem, y);
                     y += Mm(4.2);

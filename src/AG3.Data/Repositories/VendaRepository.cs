@@ -48,17 +48,22 @@ namespace AG3.Data.Repositories
 
                     foreach (var item in venda.Itens)
                     {
-                        // Revalida estoque dentro da transação (evita corrida entre duas vendas simultâneas).
-                        int estoqueAtual;
-                        using (var cmd = conn.CreateCommand())
+                        // Itens "sem cadastro" (ProdutoId nulo) não têm estoque para validar
+                        // nem baixar — apenas são registrados. Itens de catálogo seguem a
+                        // regra normal: revalida o estoque e dá baixa.
+                        if (item.ProdutoId.HasValue)
                         {
-                            cmd.Transaction = tx;
-                            cmd.CommandText = "SELECT QuantidadeEstoque FROM Produto WHERE Id = @id";
-                            cmd.Parameters.AddWithValue("@id", item.ProdutoId);
-                            estoqueAtual = Convert.ToInt32(cmd.ExecuteScalar());
+                            int estoqueAtual;
+                            using (var cmd = conn.CreateCommand())
+                            {
+                                cmd.Transaction = tx;
+                                cmd.CommandText = "SELECT QuantidadeEstoque FROM Produto WHERE Id = @id";
+                                cmd.Parameters.AddWithValue("@id", item.ProdutoId.Value);
+                                estoqueAtual = Convert.ToInt32(cmd.ExecuteScalar());
+                            }
+                            if (estoqueAtual < item.Quantidade)
+                                throw new EstoqueInsuficienteException(item.NomeProduto, estoqueAtual, item.Quantidade);
                         }
-                        if (estoqueAtual < item.Quantidade)
-                            throw new EstoqueInsuficienteException(item.NomeProduto, estoqueAtual, item.Quantidade);
 
                         using (var cmd = conn.CreateCommand())
                         {
@@ -67,7 +72,7 @@ namespace AG3.Data.Repositories
                                 "INSERT INTO VendaItem (VendaId, ProdutoId, CodigoProduto, NomeProduto, Quantidade, PrecoUnitario, PrecoCustoUnitario) " +
                                 "VALUES (@vendaId, @produtoId, @codigo, @nome, @quantidade, @precoUnitario, @precoCustoUnitario)";
                             cmd.Parameters.AddWithValue("@vendaId", venda.Id);
-                            cmd.Parameters.AddWithValue("@produtoId", item.ProdutoId);
+                            cmd.Parameters.AddWithValue("@produtoId", (object)item.ProdutoId ?? DBNull.Value);
                             cmd.Parameters.AddWithValue("@codigo", item.CodigoProduto);
                             cmd.Parameters.AddWithValue("@nome", item.NomeProduto);
                             cmd.Parameters.AddWithValue("@quantidade", item.Quantidade);
@@ -76,14 +81,17 @@ namespace AG3.Data.Repositories
                             cmd.ExecuteNonQuery();
                         }
 
-                        using (var cmd = conn.CreateCommand())
+                        if (item.ProdutoId.HasValue)
                         {
-                            cmd.Transaction = tx;
-                            cmd.CommandText = "UPDATE Produto SET QuantidadeEstoque = QuantidadeEstoque - @quantidade, AtualizadoEm = @agora WHERE Id = @id";
-                            cmd.Parameters.AddWithValue("@quantidade", item.Quantidade);
-                            cmd.Parameters.AddWithValue("@agora", DateTime.Now.ToString("o"));
-                            cmd.Parameters.AddWithValue("@id", item.ProdutoId);
-                            cmd.ExecuteNonQuery();
+                            using (var cmd = conn.CreateCommand())
+                            {
+                                cmd.Transaction = tx;
+                                cmd.CommandText = "UPDATE Produto SET QuantidadeEstoque = QuantidadeEstoque - @quantidade, AtualizadoEm = @agora WHERE Id = @id";
+                                cmd.Parameters.AddWithValue("@quantidade", item.Quantidade);
+                                cmd.Parameters.AddWithValue("@agora", DateTime.Now.ToString("o"));
+                                cmd.Parameters.AddWithValue("@id", item.ProdutoId.Value);
+                                cmd.ExecuteNonQuery();
+                            }
                         }
                     }
 
@@ -199,7 +207,7 @@ namespace AG3.Data.Repositories
                         {
                             Id = r.GetInt32(0),
                             VendaId = venda.Id,
-                            ProdutoId = r.GetInt32(1),
+                            ProdutoId = r.IsDBNull(1) ? (int?)null : r.GetInt32(1),
                             CodigoProduto = r.GetString(2),
                             NomeProduto = r.GetString(3),
                             Quantidade = r.GetInt32(4),
