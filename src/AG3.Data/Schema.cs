@@ -75,9 +75,20 @@ CREATE TABLE IF NOT EXISTS VendaPagamento (
     Id INTEGER PRIMARY KEY AUTOINCREMENT,
     VendaId INTEGER NOT NULL REFERENCES Venda(Id),
     FormaPagamento TEXT NOT NULL,
-    Valor NUMERIC NOT NULL
+    Valor NUMERIC NOT NULL,
+    Parcelas INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS IX_VendaPagamento_VendaId ON VendaPagamento(VendaId);
+
+-- Auditoria: toda correção feita numa venda já registrada fica registrada aqui
+-- (data/hora e o que mudou), preservando o histórico financeiro.
+CREATE TABLE IF NOT EXISTS VendaEdicao (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    VendaId INTEGER NOT NULL REFERENCES Venda(Id),
+    DataHora TEXT NOT NULL,
+    Descricao TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_VendaEdicao_VendaId ON VendaEdicao(VendaId);
 
 CREATE TABLE IF NOT EXISTS FechamentoCaixa (
     Id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
@@ -8,7 +9,7 @@ using AG3.Data.Services;
 
 namespace AG3.App.Forms
 {
-    public class ProdutoCadastroForm : Form
+    public class ProdutoCadastroForm : JanelaBase
     {
         private readonly EstoqueService _service = new EstoqueService();
         private readonly Produto _produtoExistente;
@@ -61,9 +62,9 @@ namespace AG3.App.Forms
             int y = 16;
             const int alturaLinha = 54;
 
-            _cmbMarca = CampoCombo("Marca", ref y, alturaLinha);
-            _cmbCategoria = CampoCombo("Categoria", ref y, alturaLinha);
-            _cmbModelo = CampoCombo("Modelo", ref y, alturaLinha);
+            _cmbMarca = CampoCombo("Marca", ref y, alturaLinha, NovaMarca);
+            _cmbCategoria = CampoCombo("Categoria", ref y, alturaLinha, NovaCategoria);
+            _cmbModelo = CampoCombo("Modelo", ref y, alturaLinha, NovoModelo);
 
             _cmbMarca.SelectedIndexChanged += (s, e) => CarregarCategorias();
             _cmbCategoria.SelectedIndexChanged += (s, e) => CarregarModelos();
@@ -98,13 +99,73 @@ namespace AG3.App.Forms
             _painelCampos.Controls.Add(new Panel { Location = new Point(0, y), Size = new Size(1, 1) });
         }
 
-        private ComboBox CampoCombo(string rotulo, ref int y, int alturaLinha)
+        private readonly List<Button> _botoesNovo = new List<Button>();
+
+        private ComboBox CampoCombo(string rotulo, ref int y, int alturaLinha, Action aoClicarNovo)
         {
             _painelCampos.Controls.Add(new Label { Text = rotulo, AutoSize = true, Location = new Point(16, y), ForeColor = Theme.TextoSecundario });
-            var combo = new ComboBox { Location = new Point(16, y + 18), Width = 400, DropDownStyle = ComboBoxStyle.DropDownList };
+            var combo = new ComboBox { Location = new Point(16, y + 18), Width = 300, DropDownStyle = ComboBoxStyle.DropDownList };
             _painelCampos.Controls.Add(combo);
+
+            // Cria marca/categoria/modelo aqui mesmo, sem precisar sair do cadastro.
+            var novo = new Button
+            {
+                Text = "+ Nova",
+                Location = new Point(324, y + 17),
+                Size = new Size(92, combo.Height + 2),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Theme.Branco,
+                ForeColor = Theme.Preto,
+                Font = Theme.FonteNegrito,
+                Cursor = Cursors.Hand,
+                TabStop = false
+            };
+            novo.FlatAppearance.BorderColor = Theme.Preto;
+            novo.Click += (s, e) => aoClicarNovo();
+            _painelCampos.Controls.Add(novo);
+            _botoesNovo.Add(novo);
+
             y += alturaLinha;
             return combo;
+        }
+
+        private void NovaMarca()
+        {
+            var nome = Dialogo.PedirTexto(this, "Nova marca", "Nome da nova marca:");
+            if (string.IsNullOrWhiteSpace(nome)) return;
+            var marca = _service.CriarMarca(nome);
+            CarregarMarcas();
+            SelecionarPorId(_cmbMarca, marca.Id);
+        }
+
+        private void NovaCategoria()
+        {
+            if (!(_cmbMarca.SelectedItem is Marca marca)) { Avisar("Escolha (ou crie) a marca primeiro."); return; }
+            var nome = Dialogo.PedirTexto(this, "Nova categoria", $"Nome da nova categoria da marca {marca.Nome}:");
+            if (string.IsNullOrWhiteSpace(nome)) return;
+            var categoria = _service.CriarCategoria(marca.Id, nome);
+            CarregarCategorias();
+            SelecionarPorId(_cmbCategoria, categoria.Id);
+        }
+
+        private void NovoModelo()
+        {
+            if (!(_cmbCategoria.SelectedItem is Categoria categoria)) { Avisar("Escolha (ou crie) a categoria primeiro."); return; }
+            var nome = Dialogo.PedirTexto(this, "Novo modelo", $"Nome do novo modelo da categoria {categoria.Nome}:");
+            if (string.IsNullOrWhiteSpace(nome)) return;
+            var modelo = _service.CriarModelo(categoria.Id, nome);
+            CarregarModelos();
+            SelecionarPorId(_cmbModelo, modelo.Id);
+        }
+
+        private static void SelecionarPorId(ComboBox combo, int id)
+        {
+            for (int i = 0; i < combo.Items.Count; i++)
+            {
+                var item = combo.Items[i];
+                var propId = item.GetType().GetProperty("Id");
+                if (propId != null && (int)propId.GetValue(item) == id) { combo.SelectedIndex = i; return; }
+            }
         }
 
         private TextBox CampoTexto(string rotulo, ref int y, int alturaLinha)
@@ -143,20 +204,34 @@ namespace AG3.App.Forms
 
         private void CarregarCategorias()
         {
-            if (!(_cmbMarca.SelectedItem is Marca marca)) return;
-            var categorias = _service.ListarCategorias(marca.Id);
-            _cmbCategoria.DisplayMember = nameof(Categoria.Nome);
-            _cmbCategoria.ValueMember = nameof(Categoria.Id);
-            _cmbCategoria.DataSource = categorias;
+            if (_cmbMarca.SelectedItem is Marca marca)
+            {
+                _cmbCategoria.DisplayMember = nameof(Categoria.Nome);
+                _cmbCategoria.ValueMember = nameof(Categoria.Id);
+                _cmbCategoria.DataSource = _service.ListarCategorias(marca.Id);
+            }
+            else
+            {
+                _cmbCategoria.DataSource = null;
+            }
+            // Recarrega os modelos SEMPRE: se a nova marca não tiver categorias, o evento de
+            // seleção não dispara e os modelos da marca anterior ficariam na lista.
+            CarregarModelos();
         }
 
         private void CarregarModelos()
         {
-            if (!(_cmbCategoria.SelectedItem is Categoria categoria)) { _cmbModelo.DataSource = null; return; }
-            var modelos = _service.ListarModelos(categoria.Id);
-            _cmbModelo.DisplayMember = nameof(Modelo.Nome);
-            _cmbModelo.ValueMember = nameof(Modelo.Id);
-            _cmbModelo.DataSource = modelos;
+            if (_cmbCategoria.SelectedItem is Categoria categoria)
+            {
+                _cmbModelo.DisplayMember = nameof(Modelo.Nome);
+                _cmbModelo.ValueMember = nameof(Modelo.Id);
+                _cmbModelo.DataSource = _service.ListarModelos(categoria.Id);
+            }
+            else
+            {
+                _cmbModelo.DataSource = null;
+            }
+            AtualizarPreviewCodigo();
         }
 
         private void AtualizarPreviewCodigo()
@@ -186,6 +261,7 @@ namespace AG3.App.Forms
 
             // Em edição, a hierarquia/tamanho/cor que formam o código não podem mudar.
             _cmbMarca.Enabled = _cmbCategoria.Enabled = _cmbModelo.Enabled = false;
+            foreach (var b in _botoesNovo) b.Enabled = false;
             _txtTamanho.Enabled = _txtCor.Enabled = false;
         }
 

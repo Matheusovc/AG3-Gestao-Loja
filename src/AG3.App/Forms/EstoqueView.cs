@@ -8,7 +8,7 @@ using AG3.Data.Services;
 
 namespace AG3.App.Forms
 {
-    public class EstoqueView : UserControl, IAtualizavel
+    public class EstoqueView : TelaBase, IAtualizavel
     {
         private readonly EstoqueService _service = new EstoqueService();
 
@@ -37,7 +37,7 @@ namespace AG3.App.Forms
             var painelFiltros = new FlowLayoutPanel
             {
                 Location = new Point(0, 48),
-                Size = new Size(1000, 36),
+                Size = new Size(1000, 56), // campos de filtro inteiros (antes cortava a parte de baixo)
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
             };
             Controls.Add(painelFiltros);
@@ -60,7 +60,7 @@ namespace AG3.App.Forms
 
             var painelBotoes = new FlowLayoutPanel
             {
-                Location = new Point(0, 92),
+                Location = new Point(0, 106),
                 Size = new Size(1000, 44),
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
             };
@@ -80,8 +80,8 @@ namespace AG3.App.Forms
 
             _grid = new DataGridView
             {
-                Location = new Point(0, 144),
-                Size = new Size(1000, 400),
+                Location = new Point(0, 156),
+                Size = new Size(1000, 388),
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom
             };
             GridEstilo.Aplicar(_grid);
@@ -98,7 +98,7 @@ namespace AG3.App.Forms
 
         private static Panel Rotular(string rotulo, Control controle)
         {
-            var painel = new Panel { Width = controle.Width, Height = 44, Margin = new Padding(0, 0, 16, 0) };
+            var painel = new Panel { Width = controle.Width, Height = 52, Margin = new Padding(0, 0, 16, 0) };
             painel.Controls.Add(new Label { Text = rotulo, AutoSize = true, Location = new Point(0, 0), ForeColor = Theme.TextoSecundario });
             controle.Location = new Point(0, 18);
             painel.Controls.Add(controle);

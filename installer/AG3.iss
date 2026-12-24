@@ -8,7 +8,7 @@
 ; mesmo que o AG3 seja desinstalado ou reinstalado.
 
 #define MyAppName "AG3"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "AG3"
 #define MyAppExeName "AG3.exe"
 #define MyPublishDir "..\dist\AG3"

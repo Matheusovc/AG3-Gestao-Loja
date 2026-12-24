@@ -70,7 +70,8 @@ namespace AG3.Data.Repositories
                             cmd.Transaction = tx;
                             cmd.CommandText =
                                 "INSERT INTO VendaItem (VendaId, ProdutoId, CodigoProduto, NomeProduto, Quantidade, PrecoUnitario, PrecoCustoUnitario) " +
-                                "VALUES (@vendaId, @produtoId, @codigo, @nome, @quantidade, @precoUnitario, @precoCustoUnitario)";
+                                "VALUES (@vendaId, @produtoId, @codigo, @nome, @quantidade, @precoUnitario, @precoCustoUnitario); " +
+                                "SELECT last_insert_rowid();";
                             cmd.Parameters.AddWithValue("@vendaId", venda.Id);
                             cmd.Parameters.AddWithValue("@produtoId", (object)item.ProdutoId ?? DBNull.Value);
                             cmd.Parameters.AddWithValue("@codigo", item.CodigoProduto);
@@ -78,7 +79,9 @@ namespace AG3.Data.Repositories
                             cmd.Parameters.AddWithValue("@quantidade", item.Quantidade);
                             cmd.Parameters.AddWithValue("@precoUnitario", item.PrecoUnitario);
                             cmd.Parameters.AddWithValue("@precoCustoUnitario", item.PrecoCustoUnitario);
-                            cmd.ExecuteNonQuery();
+                            // A venda devolvida precisa trazer os ids reais dos itens (usados, p.ex., na edição).
+                            item.Id = (int)(long)cmd.ExecuteScalar();
+                            item.VendaId = venda.Id;
                         }
 
                         if (item.ProdutoId.HasValue)
@@ -96,18 +99,7 @@ namespace AG3.Data.Repositories
                     }
 
                     foreach (var pagamento in venda.Pagamentos)
-                    {
-                        using (var cmd = conn.CreateCommand())
-                        {
-                            cmd.Transaction = tx;
-                            cmd.CommandText =
-                                "INSERT INTO VendaPagamento (VendaId, FormaPagamento, Valor) VALUES (@vendaId, @forma, @valor)";
-                            cmd.Parameters.AddWithValue("@vendaId", venda.Id);
-                            cmd.Parameters.AddWithValue("@forma", pagamento.FormaPagamento.ToString());
-                            cmd.Parameters.AddWithValue("@valor", pagamento.Valor);
-                            cmd.ExecuteNonQuery();
-                        }
-                    }
+                        InserirPagamento(conn, tx, venda.Id, pagamento);
 
                     tx.Commit();
                     return venda;
@@ -118,6 +110,117 @@ namespace AG3.Data.Repositories
                     throw;
                 }
             }
+        }
+
+        private static void InserirPagamento(SQLiteConnection conn, SQLiteTransaction tx, int vendaId, VendaPagamento pagamento)
+        {
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.Transaction = tx;
+                cmd.CommandText =
+                    "INSERT INTO VendaPagamento (VendaId, FormaPagamento, Valor, Parcelas) VALUES (@vendaId, @forma, @valor, @parcelas); " +
+                    "SELECT last_insert_rowid();";
+                cmd.Parameters.AddWithValue("@vendaId", vendaId);
+                cmd.Parameters.AddWithValue("@forma", pagamento.FormaPagamento.ToString());
+                cmd.Parameters.AddWithValue("@valor", pagamento.Valor);
+                cmd.Parameters.AddWithValue("@parcelas", pagamento.FormaPagamento == FormaPagamento.CartaoCredito ? pagamento.Parcelas : 1);
+                pagamento.Id = (int)(long)cmd.ExecuteScalar();
+                pagamento.VendaId = vendaId;
+            }
+        }
+
+        /// <summary>
+        /// Corrige nome/preço de itens e os pagamentos de uma venda já registrada, numa
+        /// única transação. Atualiza só as linhas desta venda (por chave primária), recalcula
+        /// o total, substitui os pagamentos DESTA venda e grava um registro de auditoria.
+        /// Não mexe em estoque nem em custo (quantidade e produto não mudam).
+        /// As regras de negócio (caixa fechado, validações) ficam no VendaService.
+        /// </summary>
+        public void AplicarEdicao(int vendaId, IList<AlteracaoItemVenda> alteracoes,
+            IList<VendaPagamento> novosPagamentos, decimal novoTotal, string descricaoAuditoria)
+        {
+            using (var conn = Database.AbrirConexao())
+            using (var tx = conn.BeginTransaction())
+            {
+                try
+                {
+                    foreach (var a in alteracoes)
+                    {
+                        using (var cmd = conn.CreateCommand())
+                        {
+                            cmd.Transaction = tx;
+                            cmd.CommandText = "UPDATE VendaItem SET NomeProduto = @nome, PrecoUnitario = @preco " +
+                                              "WHERE Id = @id AND VendaId = @vendaId";
+                            cmd.Parameters.AddWithValue("@nome", a.NovoNome);
+                            cmd.Parameters.AddWithValue("@preco", a.NovoPrecoUnitario);
+                            cmd.Parameters.AddWithValue("@id", a.VendaItemId);
+                            cmd.Parameters.AddWithValue("@vendaId", vendaId);
+                            if (cmd.ExecuteNonQuery() != 1)
+                                throw new InvalidOperationException("Item da venda não encontrado. Nenhuma alteração foi salva.");
+                        }
+                    }
+
+                    using (var cmd = conn.CreateCommand())
+                    {
+                        cmd.Transaction = tx;
+                        cmd.CommandText = "UPDATE Venda SET ValorTotal = @total WHERE Id = @id";
+                        cmd.Parameters.AddWithValue("@total", novoTotal);
+                        cmd.Parameters.AddWithValue("@id", vendaId);
+                        if (cmd.ExecuteNonQuery() != 1)
+                            throw new InvalidOperationException("Venda não encontrada. Nenhuma alteração foi salva.");
+                    }
+
+                    using (var cmd = conn.CreateCommand())
+                    {
+                        cmd.Transaction = tx;
+                        cmd.CommandText = "DELETE FROM VendaPagamento WHERE VendaId = @vendaId";
+                        cmd.Parameters.AddWithValue("@vendaId", vendaId);
+                        cmd.ExecuteNonQuery();
+                    }
+                    foreach (var p in novosPagamentos)
+                        InserirPagamento(conn, tx, vendaId, p);
+
+                    using (var cmd = conn.CreateCommand())
+                    {
+                        cmd.Transaction = tx;
+                        cmd.CommandText = "INSERT INTO VendaEdicao (VendaId, DataHora, Descricao) VALUES (@vendaId, @agora, @desc)";
+                        cmd.Parameters.AddWithValue("@vendaId", vendaId);
+                        cmd.Parameters.AddWithValue("@agora", DateTime.Now.ToString("o"));
+                        cmd.Parameters.AddWithValue("@desc", descricaoAuditoria);
+                        cmd.ExecuteNonQuery();
+                    }
+
+                    tx.Commit();
+                }
+                catch
+                {
+                    tx.Rollback();
+                    throw;
+                }
+            }
+        }
+
+        public List<VendaEdicao> ListarEdicoes(int vendaId)
+        {
+            var lista = new List<VendaEdicao>();
+            using (var conn = Database.AbrirConexao())
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "SELECT Id, VendaId, DataHora, Descricao FROM VendaEdicao WHERE VendaId = @vendaId ORDER BY Id";
+                cmd.Parameters.AddWithValue("@vendaId", vendaId);
+                using (var r = cmd.ExecuteReader())
+                {
+                    while (r.Read())
+                        lista.Add(new VendaEdicao
+                        {
+                            Id = r.GetInt32(0),
+                            VendaId = r.GetInt32(1),
+                            DataHora = DateTime.Parse(r.GetString(2)),
+                            Descricao = r.GetString(3)
+                        });
+                }
+            }
+            return lista;
         }
 
         private int ProximoNumeroVenda(SQLiteConnection conn)
@@ -219,7 +322,7 @@ namespace AG3.Data.Repositories
             }
             using (var cmd = conn.CreateCommand())
             {
-                cmd.CommandText = "SELECT Id, FormaPagamento, Valor FROM VendaPagamento WHERE VendaId = @vendaId";
+                cmd.CommandText = "SELECT Id, FormaPagamento, Valor, Parcelas FROM VendaPagamento WHERE VendaId = @vendaId ORDER BY Id";
                 cmd.Parameters.AddWithValue("@vendaId", venda.Id);
                 using (var r = cmd.ExecuteReader())
                 {
@@ -230,7 +333,8 @@ namespace AG3.Data.Repositories
                             Id = r.GetInt32(0),
                             VendaId = venda.Id,
                             FormaPagamento = (FormaPagamento)Enum.Parse(typeof(FormaPagamento), r.GetString(1)),
-                            Valor = r.GetDecimal(2)
+                            Valor = r.GetDecimal(2),
+                            Parcelas = r.IsDBNull(3) ? 1 : r.GetInt32(3)
                         });
                     }
                 }

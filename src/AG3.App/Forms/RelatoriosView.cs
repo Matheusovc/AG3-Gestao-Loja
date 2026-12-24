@@ -10,12 +10,12 @@ using AG3.Reports;
 namespace AG3.App.Forms
 {
     /// <summary>Relatório por período: totais financeiros + produtos mais vendidos.</summary>
-    public class RelatoriosView : UserControl, IAtualizavel
+    public class RelatoriosView : TelaBase, IAtualizavel
     {
         private readonly CaixaService _caixaService = new CaixaService();
         private DateTimePicker _dtInicio, _dtFim;
         private Label _lblQtd, _lblFaturamento, _lblCusto, _lblLucro;
-        private DataGridView _gridTop;
+        private DataGridView _gridTop, _gridPagamentos;
 
         public RelatoriosView()
         {
@@ -54,11 +54,27 @@ namespace AG3.App.Forms
             _lblCusto = LinhaResumo(card, "Custo dos produtos vendidos", ref y);
             _lblLucro = LinhaResumo(card, "Lucro bruto estimado", ref y);
 
+            // Formas de pagamento no período (crédito separado em à vista / parcelado).
+            _gridPagamentos = new DataGridView
+            {
+                Location = new Point(440, 100),
+                Size = new Size(560, 170),
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+            };
+            GridEstilo.Aplicar(_gridPagamentos);
+            _gridPagamentos.Columns.Add("Forma", "Forma de pagamento");
+            _gridPagamentos.Columns.Add("Qtd", "Qtd.");
+            _gridPagamentos.Columns.Add("Total", "Total");
+            _gridPagamentos.Columns["Forma"].FillWeight = 55;
+            _gridPagamentos.Columns["Qtd"].FillWeight = 15;
+            _gridPagamentos.Columns["Total"].FillWeight = 30;
+            Controls.Add(_gridPagamentos);
+
             Controls.Add(new Label { Text = "Produtos mais vendidos no período:", Font = Theme.FonteSubtitulo, Location = new Point(0, 290), AutoSize = true });
             _gridTop = new DataGridView
             {
                 Location = new Point(0, 318),
-                Size = new Size(700, 300),
+                Size = new Size(1000, 250),
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom
             };
             GridEstilo.Aplicar(_gridTop);
@@ -82,13 +98,19 @@ namespace AG3.App.Forms
         {
             var resumo = _caixaService.ResumoPeriodo(_dtInicio.Value.Date, _dtFim.Value.Date);
             _lblQtd.Text = resumo.QuantidadeVendas.ToString();
-            _lblFaturamento.Text = $"R$ {resumo.FaturamentoTotal:0.00}";
-            _lblCusto.Text = $"R$ {resumo.CustoTotal:0.00}";
-            _lblLucro.Text = $"R$ {resumo.LucroBruto:0.00}";
+            _lblFaturamento.Text = $"R$ {resumo.FaturamentoTotal:N2}";
+            _lblCusto.Text = $"R$ {resumo.CustoTotal:N2}";
+            _lblLucro.Text = $"R$ {resumo.LucroBruto:N2}";
+
+            _gridPagamentos.Rows.Clear();
+            foreach (var p in _caixaService.ResumoPagamentos(_dtInicio.Value.Date, _dtFim.Value.Date))
+                _gridPagamentos.Rows.Add(p.Descricao, p.Quantidade, $"R$ {p.Total:N2}");
+            _gridPagamentos.ClearSelection();
 
             _gridTop.Rows.Clear();
             foreach (var p in _caixaService.TopProdutos(_dtInicio.Value.Date, _dtFim.Value.Date))
-                _gridTop.Rows.Add(p.Codigo, p.Nome, p.Quantidade, $"R$ {p.Total:0.00}");
+                _gridTop.Rows.Add(string.IsNullOrWhiteSpace(p.Codigo) ? "s/ cód." : p.Codigo, p.Nome, p.Quantidade, $"R$ {p.Total:N2}");
+            _gridTop.ClearSelection();
         }
 
         private void ExportarPdf()

@@ -48,16 +48,96 @@ namespace AG3.Data
             return conn;
         }
 
+        /// <summary>Caminho do último backup automático feito antes de uma atualização de schema (null se não houve).</summary>
+        public static string UltimoBackupPreAtualizacao { get; private set; }
+
         public static void Inicializar()
         {
             using (var conn = AbrirConexao())
             {
+                // Banco já em uso (com vendas/produtos) que precisa de alguma migração?
+                // Se sim, faz uma cópia completa ANTES de alterar qualquer coisa. Se o
+                // backup falhar, a migração não é executada (o erro sobe e o app não abre),
+                // garantindo que nunca se altera o banco de produção sem cópia de segurança.
+                bool bancoEmUso = TabelaExiste(conn, "Venda");
+                if (bancoEmUso && ExisteMigracaoPendente(conn))
+                    UltimoBackupPreAtualizacao = BackupPreAtualizacao(conn);
+
                 using (var cmd = conn.CreateCommand())
                 {
                     cmd.CommandText = Schema.CriarTabelasSql;
                     cmd.ExecuteNonQuery();
                 }
                 MigrarVendaItemProdutoOpcional(conn);
+                MigrarParcelasPagamento(conn);
+            }
+        }
+
+        private static bool ExisteMigracaoPendente(SQLiteConnection conn) =>
+            ColunaObrigatoria(conn, "VendaItem", "ProdutoId")
+            || !ColunaExiste(conn, "VendaPagamento", "Parcelas")
+            || !TabelaExiste(conn, "VendaEdicao");
+
+        private static string BackupPreAtualizacao(SQLiteConnection conn)
+        {
+            var destino = Path.Combine(PastaBackups, $"pre_atualizacao_{DateTime.Now:yyyyMMdd_HHmmss}.db");
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = $"VACUUM INTO '{destino.Replace("'", "''")}'";
+                cmd.ExecuteNonQuery();
+            }
+            if (!File.Exists(destino) || new FileInfo(destino).Length == 0)
+                throw new IOException("Não foi possível criar o backup de segurança antes da atualização do banco. Nada foi alterado.");
+            return destino;
+        }
+
+        private static bool TabelaExiste(SQLiteConnection conn, string tabela)
+        {
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = @nome";
+                cmd.Parameters.AddWithValue("@nome", tabela);
+                return (long)cmd.ExecuteScalar() > 0;
+            }
+        }
+
+        private static bool ColunaExiste(SQLiteConnection conn, string tabela, string coluna) =>
+            InfoColuna(conn, tabela, coluna) != null;
+
+        private static bool ColunaObrigatoria(SQLiteConnection conn, string tabela, string coluna) =>
+            InfoColuna(conn, tabela, coluna) == true;
+
+        /// <summary>null = coluna não existe; true = NOT NULL; false = aceita nulo.</summary>
+        private static bool? InfoColuna(SQLiteConnection conn, string tabela, string coluna)
+        {
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = $"PRAGMA table_info({tabela})";
+                using (var r = cmd.ExecuteReader())
+                {
+                    while (r.Read())
+                    {
+                        // colunas do PRAGMA: cid, name, type, notnull, dflt_value, pk
+                        if (string.Equals(Convert.ToString(r["name"]), coluna, StringComparison.OrdinalIgnoreCase))
+                            return Convert.ToInt32(r["notnull"]) == 1;
+                    }
+                }
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Migração aditiva e idempotente: adiciona o número de parcelas aos pagamentos.
+        /// Pagamentos antigos ficam com 1 (à vista), que é exatamente o que eles eram.
+        /// </summary>
+        private static void MigrarParcelasPagamento(SQLiteConnection conn)
+        {
+            if (ColunaExiste(conn, "VendaPagamento", "Parcelas"))
+                return;
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "ALTER TABLE VendaPagamento ADD COLUMN Parcelas INTEGER NOT NULL DEFAULT 1";
+                cmd.ExecuteNonQuery();
             }
         }
 
@@ -70,25 +150,7 @@ namespace AG3.Data
         /// </summary>
         private static void MigrarVendaItemProdutoOpcional(SQLiteConnection conn)
         {
-            bool produtoIdObrigatorio = false;
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = "PRAGMA table_info(VendaItem)";
-                using (var r = cmd.ExecuteReader())
-                {
-                    while (r.Read())
-                    {
-                        // colunas do PRAGMA: cid, name, type, notnull, dflt_value, pk
-                        if (string.Equals(Convert.ToString(r["name"]), "ProdutoId", StringComparison.OrdinalIgnoreCase))
-                        {
-                            produtoIdObrigatorio = Convert.ToInt32(r["notnull"]) == 1;
-                            break;
-                        }
-                    }
-                }
-            }
-
-            if (!produtoIdObrigatorio)
+            if (!ColunaObrigatoria(conn, "VendaItem", "ProdutoId"))
                 return; // já está opcional (banco novo ou já migrado)
 
             using (var tx = conn.BeginTransaction())

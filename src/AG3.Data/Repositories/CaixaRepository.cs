@@ -145,6 +145,39 @@ namespace AG3.Data.Repositories
             return resumo;
         }
 
+        /// <summary>
+        /// Totais por forma de pagamento no período, separando o crédito por número de
+        /// parcelas (à vista, 2x, 3x...). Usado no relatório de formas de pagamento.
+        /// </summary>
+        public List<(string Descricao, int Quantidade, decimal Total)> ResumoPagamentosPeriodo(DateTime inicio, DateTime fim)
+        {
+            var lista = new List<(string, int, decimal)>();
+            using (var conn = Database.AbrirConexao())
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText =
+                    "SELECT vp.FormaPagamento, vp.Parcelas, COUNT(*), COALESCE(SUM(vp.Valor),0) FROM VendaPagamento vp " +
+                    "JOIN Venda v ON v.Id = vp.VendaId " +
+                    "WHERE date(v.DataHora) >= @inicio AND date(v.DataHora) <= @fim AND v.Cancelada = 0 " +
+                    "GROUP BY vp.FormaPagamento, vp.Parcelas ORDER BY vp.FormaPagamento, vp.Parcelas";
+                cmd.Parameters.AddWithValue("@inicio", inicio.ToString("yyyy-MM-dd"));
+                cmd.Parameters.AddWithValue("@fim", fim.ToString("yyyy-MM-dd"));
+                using (var r = cmd.ExecuteReader())
+                {
+                    while (r.Read())
+                    {
+                        var p = new VendaPagamento
+                        {
+                            FormaPagamento = (FormaPagamento)Enum.Parse(typeof(FormaPagamento), r.GetString(0)),
+                            Parcelas = r.GetInt32(1)
+                        };
+                        lista.Add((p.DescricaoCompleta, r.GetInt32(2), r.GetDecimal(3)));
+                    }
+                }
+            }
+            return lista;
+        }
+
         public List<(string Codigo, string Nome, int Quantidade, decimal Total)> TopProdutosVendidos(DateTime inicio, DateTime fim, int limite = 10)
         {
             var lista = new List<(string, string, int, decimal)>();

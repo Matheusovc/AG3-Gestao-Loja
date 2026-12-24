@@ -25,5 +25,8 @@ namespace AG3.Data.Services
 
         public List<(string Codigo, string Nome, int Quantidade, decimal Total)> TopProdutos(DateTime inicio, DateTime fim, int limite = 10)
             => _caixa.TopProdutosVendidos(inicio, fim, limite);
+
+        public List<(string Descricao, int Quantidade, decimal Total)> ResumoPagamentos(DateTime inicio, DateTime fim)
+            => _caixa.ResumoPagamentosPeriodo(inicio, fim);
     }
 }

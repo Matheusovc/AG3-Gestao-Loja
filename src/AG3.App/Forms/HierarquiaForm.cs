@@ -13,7 +13,7 @@ namespace AG3.App.Forms
     /// sugerido automaticamente (próximo número livre). Permite corrigir o nome (caso
     /// tenha sido digitado errado) ou excluir, quando não houver nada cadastrado abaixo.
     /// </summary>
-    public class HierarquiaForm : Form
+    public class HierarquiaForm : JanelaBase
     {
         private readonly EstoqueService _service = new EstoqueService();
 

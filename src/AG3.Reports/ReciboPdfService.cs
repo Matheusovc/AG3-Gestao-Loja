@@ -119,7 +119,7 @@ namespace AG3.Reports
                 y = Texto(gfx, "Pagamento:", fonteNegrito, margem, y);
                 foreach (var pagamento in venda.Pagamentos)
                 {
-                    DesenharLinhaValor(gfx, pagamento.FormaPagamento.Descricao(), $"R$ {pagamento.Valor:0.00}", fonteNormal, margem, largura - margem, y);
+                    DesenharLinhaValor(gfx, pagamento.DescricaoCompleta, $"R$ {pagamento.Valor:0.00}", fonteNormal, margem, largura - margem, y);
                     y += Mm(4);
                 }
 

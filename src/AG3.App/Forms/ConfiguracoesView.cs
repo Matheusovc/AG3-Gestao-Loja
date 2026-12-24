@@ -9,7 +9,7 @@ using AG3.Data.Repositories;
 
 namespace AG3.App.Forms
 {
-    public class ConfiguracoesView : UserControl, IAtualizavel
+    public class ConfiguracoesView : TelaBase, IAtualizavel
     {
         private readonly ConfiguracaoRepository _configRepo = new ConfiguracaoRepository();
         private readonly BackupService _backupService = new BackupService();

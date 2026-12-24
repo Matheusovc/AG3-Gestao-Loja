@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Testes de interface ponta a ponta (E2E) e de layout. É um executável que abre o
+    programa real, clica nos botões reais e responde às caixas de mensagem sozinho.
+    Rodar: o executavel gerado em bin (sai com codigo 0 se tudo passar).
+    Usa um banco temporário isolado: nunca toca no banco real da loja.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AG3.App\AG3.App.csproj" />
+    <ProjectReference Include="..\..\src\AG3.Core\AG3.Core.csproj" />
+    <ProjectReference Include="..\..\src\AG3.Data\AG3.Data.csproj" />
+    <ProjectReference Include="..\..\src\AG3.Reports\AG3.Reports.csproj" />
+  </ItemGroup>
+
+</Project>

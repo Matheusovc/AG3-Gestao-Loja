@@ -10,7 +10,7 @@ using AG3.Reports;
 
 namespace AG3.App.Forms
 {
-    public class FechamentoCaixaView : UserControl, IAtualizavel
+    public class FechamentoCaixaView : TelaBase, IAtualizavel
     {
         private readonly CaixaService _service = new CaixaService();
 
@@ -100,7 +100,7 @@ namespace AG3.App.Forms
             var fechado = _service.ObterFechamento(data);
             _atual = fechado ?? _service.ResumoDoDia(data);
 
-            _lblStatus.Text = fechado != null ? $"✔ Fechado em {fechado.FechadoEm:dd/MM/yyyy HH:mm}" : "Ainda não fechado (prévia ao vivo)";
+            _lblStatus.Text = fechado != null ? $"CAIXA FECHADO em {fechado.FechadoEm:dd/MM/yyyy HH:mm}" : "Ainda não fechado (prévia ao vivo)";
             _lblStatus.ForeColor = fechado != null ? Theme.Verde : Theme.TextoSecundario;
             _btnFechar.Visible = fechado == null;
             _btnReabrir.Visible = fechado != null;

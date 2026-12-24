@@ -73,6 +73,10 @@ namespace AG3.App.UI
             grid.EnableHeadersVisualStyles = false;
             grid.ColumnHeadersDefaultCellStyle.BackColor = Theme.Preto;
             grid.ColumnHeadersDefaultCellStyle.ForeColor = Theme.Amarelo;
+            // Sem isto, o cabeçalho da coluna da célula selecionada assume a cor de destaque
+            // do Windows (azul-ciano no Windows 8.1), como apareceu no computador da loja.
+            grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = Theme.Preto;
+            grid.ColumnHeadersDefaultCellStyle.SelectionForeColor = Theme.Amarelo;
             grid.ColumnHeadersDefaultCellStyle.Font = Theme.FonteNegrito;
             grid.ColumnHeadersHeight = 34;
             grid.DefaultCellStyle.SelectionBackColor = Theme.Amarelo;

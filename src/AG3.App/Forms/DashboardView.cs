@@ -6,7 +6,7 @@ using AG3.Data.Services;
 
 namespace AG3.App.Forms
 {
-    public class DashboardView : UserControl, IAtualizavel
+    public class DashboardView : TelaBase, IAtualizavel
     {
         private readonly VendaService _vendaService = new VendaService();
         private readonly CaixaService _caixaService = new CaixaService();
@@ -49,7 +49,7 @@ namespace AG3.App.Forms
             painelCards.Controls.Add(CriarCard("Vendas hoje", out _lblVendasHoje, Theme.Preto));
             painelCards.Controls.Add(CriarCard("Faturamento hoje", out _lblFaturamentoHoje, Theme.Preto));
             painelCards.Controls.Add(CriarCard("Lucro bruto hoje", out _lblLucroHoje, Theme.Preto));
-            painelCards.Controls.Add(CriarCard("Produtos com estoque baixo", out _lblEstoqueBaixo, Theme.Vermelho));
+            painelCards.Controls.Add(CriarCard("Estoque baixo", out _lblEstoqueBaixo, Theme.Vermelho));
 
             var lblSecao = new Label
             {

@@ -11,7 +11,7 @@ using AG3.Reports;
 
 namespace AG3.App.Forms
 {
-    public class HistoricoFechamentosForm : Form
+    public class HistoricoFechamentosForm : JanelaBase
     {
         private readonly CaixaService _service = new CaixaService();
         private DateTimePicker _dtInicio, _dtFim;

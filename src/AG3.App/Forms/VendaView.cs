@@ -12,7 +12,7 @@ using AG3.Reports;
 
 namespace AG3.App.Forms
 {
-    public class VendaView : UserControl, IAtualizavel
+    public class VendaView : TelaBase, IAtualizavel
     {
         private readonly VendaService _vendaService = new VendaService();
         private readonly ProdutoRepository _produtoRepo = new ProdutoRepository();
@@ -21,22 +21,18 @@ namespace AG3.App.Forms
         private ListBox _lstResultados;
         private NumericUpDown _numQuantidadeAdicionar;
         private DataGridView _gridItens;
-        private DataGridView _gridPagamentos;
         private TextBox _txtCliente;
-        private ComboBox _cmbForma;
-        private NumericUpDown _numValorPagamento;
-        private Label _lblTotal, _lblTotalPago, _lblFalta;
+        private PainelPagamento _pagamento;
+        private Label _lblTotal;
 
         private readonly Timer _debounce = new Timer { Interval = 200 };
         private readonly List<VendaItem> _itens = new List<VendaItem>();
         // Preço de catálogo (cadastro) de cada item, só para comparar com o preço cobrado
         // na venda e colorir a célula (vermelho = desconto, verde = acréscimo).
         private readonly Dictionary<VendaItem, decimal> _precoCatalogo = new Dictionary<VendaItem, decimal>();
-        private readonly List<VendaPagamento> _pagamentos = new List<VendaPagamento>();
 
         public VendaView()
         {
-            BackColor = Theme.FundoConteudo;
             Dock = DockStyle.Fill;
             MontarLayout();
             _debounce.Tick += (s, e) => { _debounce.Stop(); Buscar(); };
@@ -44,17 +40,9 @@ namespace AG3.App.Forms
 
         private void MontarLayout()
         {
-            // Layout inteiro em TableLayoutPanel: a coluna esquerda (produtos/itens) estica
-            // com a janela e a direita (cliente/pagamento/finalizar) tem largura fixa. Como
-            // nada usa posição em pixels, nenhuma função fica cortada em telas menores.
-            var raiz = new TableLayoutPanel
-            {
-                Dock = DockStyle.Fill,
-                ColumnCount = 2,
-                RowCount = 1,
-                Padding = new Padding(20),
-                BackColor = Theme.FundoConteudo
-            };
+            // TableLayoutPanel: a coluna esquerda (produtos/itens) estica com a janela e a
+            // direita (cliente/pagamento/finalizar) tem largura fixa e rola se faltar altura.
+            var raiz = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Theme.FundoConteudo };
             raiz.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             raiz.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 360));
             raiz.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -68,33 +56,41 @@ namespace AG3.App.Forms
         {
             var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, BackColor = Theme.FundoConteudo };
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-
             int r = 0;
             void LinhaAuto() => t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             LinhaAuto();
-            t.Controls.Add(new Label { Text = "Nova Venda", Font = Theme.FonteTitulo, AutoSize = true, Margin = new Padding(0, 0, 0, 12) }, 0, r++);
+            var cabecalho = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Margin = new Padding(0, 0, 0, 8) };
+            cabecalho.Controls.Add(new Label { Text = "Nova Venda", Font = Theme.FonteTitulo, AutoSize = true, Margin = new Padding(0, 0, 16, 0) });
+            cabecalho.Controls.Add(new Label { Text = "Atalhos:  F2 buscar produto  ·  F12 finalizar venda", ForeColor = Theme.TextoSecundario, AutoSize = true, Margin = new Padding(0, 10, 0, 0) });
+            t.Controls.Add(cabecalho, 0, r++);
 
             LinhaAuto();
-            t.Controls.Add(new Label { Text = "1) Busque o produto pelo código ou nome:", AutoSize = true, Margin = new Padding(0, 0, 0, 4) }, 0, r++);
+            t.Controls.Add(new Label { Text = "1) Busque o produto pelo código ou nome (Enter adiciona o primeiro):", AutoSize = true, Margin = new Padding(0, 0, 0, 4) }, 0, r++);
 
             LinhaAuto();
             _txtBusca = new TextBox { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 6) };
             _txtBusca.TextChanged += (s, e) => { _debounce.Stop(); _debounce.Start(); };
-            _txtBusca.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { AdicionarPrimeiroResultado(); e.SuppressKeyPress = true; } };
+            _txtBusca.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Enter) { _debounce.Stop(); Buscar(); AdicionarPrimeiroResultado(); e.SuppressKeyPress = true; }
+                else if (e.KeyCode == Keys.Down && _lstResultados.Items.Count > 0) { _lstResultados.Focus(); e.SuppressKeyPress = true; }
+            };
             t.Controls.Add(_txtBusca, 0, r++);
 
             t.RowStyles.Add(new RowStyle(SizeType.Absolute, 110));
             _lstResultados = new ListBox { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 8) };
             _lstResultados.DoubleClick += (s, e) => AdicionarSelecionado();
+            _lstResultados.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { AdicionarSelecionado(); e.SuppressKeyPress = true; } };
             t.Controls.Add(_lstResultados, 0, r++);
 
             LinhaAuto();
             var linhaAdd = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 12) };
             linhaAdd.Controls.Add(new Label { Text = "2) Quantidade:", AutoSize = true, Margin = new Padding(0, 10, 6, 0) });
             _numQuantidadeAdicionar = new NumericUpDown { Width = 60, Minimum = 1, Maximum = 99999, Value = 1, Margin = new Padding(0, 6, 12, 0) };
+            _numQuantidadeAdicionar.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { AdicionarSelecionado(); e.SuppressKeyPress = true; } };
             linhaAdd.Controls.Add(_numQuantidadeAdicionar);
-            var btnAdicionarProduto = new BotaoAcao { Text = "Adicionar produto à venda", AutoSize = false, Height = 36, Width = 230, Margin = new Padding(0, 0, 0, 0) };
+            var btnAdicionarProduto = new BotaoAcao { Text = "Adicionar produto à venda", AutoSize = false, Height = 36, Width = 230, Margin = new Padding(0) };
             btnAdicionarProduto.Click += (s, e) => AdicionarSelecionado();
             linhaAdd.Controls.Add(btnAdicionarProduto);
             t.Controls.Add(linhaAdd, 0, r++);
@@ -110,16 +106,11 @@ namespace AG3.App.Forms
             _gridItens.Columns["Codigo"].ReadOnly = true;
             _gridItens.Columns.Add("Nome", "Produto");
             _gridItens.Columns["Nome"].ReadOnly = true;
-            var colQtd = new DataGridViewTextBoxColumn { Name = "Quantidade", HeaderText = "Qtd" };
-            _gridItens.Columns.Add(colQtd);
-            var colPreco = new DataGridViewTextBoxColumn { Name = "PrecoUnitario", HeaderText = "Preço R$" };
-            _gridItens.Columns.Add(colPreco);
+            _gridItens.Columns.Add(new DataGridViewTextBoxColumn { Name = "Quantidade", HeaderText = "Qtd" });
+            _gridItens.Columns.Add(new DataGridViewTextBoxColumn { Name = "PrecoUnitario", HeaderText = "Preço R$" });
             _gridItens.Columns.Add("Subtotal", "Subtotal");
             _gridItens.Columns["Subtotal"].ReadOnly = true;
-            var colRemover = new DataGridViewButtonColumn { Name = "Remover", HeaderText = "", Text = "Remover", UseColumnTextForButtonValue = true };
-            _gridItens.Columns.Add(colRemover);
-            // Pesos de largura: o nome do produto ganha mais espaço; todas as colunas
-            // sempre aparecem (modo Fill divide o espaço proporcionalmente, nunca corta).
+            _gridItens.Columns.Add(new DataGridViewButtonColumn { Name = "Remover", HeaderText = "", Text = "Remover", UseColumnTextForButtonValue = true });
             _gridItens.Columns["Codigo"].FillWeight = 16;
             _gridItens.Columns["Nome"].FillWeight = 30;
             _gridItens.Columns["Quantidade"].FillWeight = 9;
@@ -148,10 +139,8 @@ namespace AG3.App.Forms
 
         private Control MontarColunaDireita()
         {
-            // Painel rolável + tabela que cresce conforme o conteúdo: em telas baixas o
-            // usuário rola, nunca perde o botão FINALIZAR.
-            var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(16, 0, 0, 0), BackColor = Theme.FundoConteudo };
-
+            // Painel rolável: em telas baixas o usuário rola, nunca perde o FINALIZAR.
+            var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(16, 0, 4, 0), BackColor = Theme.FundoConteudo };
             var t = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, BackColor = Theme.FundoConteudo };
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             scroll.Controls.Add(t);
@@ -163,70 +152,25 @@ namespace AG3.App.Forms
             _txtCliente = new TextBox { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 14) };
             Linha(_txtCliente);
 
-            Linha(new Label { Text = "Forma de pagamento", Font = Theme.FonteSubtitulo, AutoSize = true, Margin = new Padding(0, 0, 0, 6) });
+            _pagamento = new PainelPagamento { Margin = new Padding(0) };
+            Linha(_pagamento);
 
-            Linha(new Label { Text = "Forma:", AutoSize = true, Margin = new Padding(0, 0, 0, 2) });
-            _cmbForma = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 8) };
-            _cmbForma.Items.AddRange(Enum.GetValues(typeof(FormaPagamento)).Cast<FormaPagamento>().Select(f => (object)f.Descricao()).ToArray());
-            _cmbForma.SelectedIndex = 0;
-            Linha(_cmbForma);
-
-            Linha(new Label { Text = "Valor (R$):", AutoSize = true, Margin = new Padding(0, 0, 0, 2) });
-            _numValorPagamento = new NumericUpDown { Dock = DockStyle.Fill, Maximum = 999999, DecimalPlaces = 2, Margin = new Padding(0, 0, 0, 8) };
-            Linha(_numValorPagamento);
-
-            var btnAddPagamento = new BotaoAcao { Text = "Adicionar esta forma de pagamento", AutoSize = false, Height = 38, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 12) };
-            btnAddPagamento.Click += (s, e) => AdicionarPagamento();
-            Linha(btnAddPagamento);
-
-            Linha(new Label { Text = "Pagamentos adicionados:", AutoSize = true, Margin = new Padding(0, 0, 0, 4) });
-            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 120));
-            _gridPagamentos = new DataGridView { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10) };
-            GridEstilo.Aplicar(_gridPagamentos);
-            _gridPagamentos.Columns.Add("Forma", "Forma");
-            _gridPagamentos.Columns.Add("Valor", "Valor");
-            var colRemoverPagto = new DataGridViewButtonColumn { Name = "Remover", HeaderText = "", Text = "X", UseColumnTextForButtonValue = true };
-            _gridPagamentos.Columns.Add(colRemoverPagto);
-            _gridPagamentos.Columns["Forma"].FillWeight = 50;
-            _gridPagamentos.Columns["Valor"].FillWeight = 35;
-            _gridPagamentos.Columns["Remover"].FillWeight = 15;
-            _gridPagamentos.CellContentClick += (s, e) =>
-            {
-                if (e.RowIndex >= 0 && e.ColumnIndex == _gridPagamentos.Columns["Remover"].Index)
-                {
-                    _pagamentos.RemoveAt(e.RowIndex);
-                    AtualizarGridPagamentos();
-                }
-            };
-            t.Controls.Add(_gridPagamentos, 0, r++);
-
-            _lblTotalPago = new Label { Text = "Total pago: R$ 0,00", AutoSize = true, Margin = new Padding(0, 0, 0, 2) };
-            Linha(_lblTotalPago);
-            _lblFalta = new Label { Text = "", Font = Theme.FonteNegrito, AutoSize = true, Margin = new Padding(0, 0, 0, 14) };
-            Linha(_lblFalta);
-
-            var btnFinalizar = new BotaoAcao { Text = "FINALIZAR VENDA", AutoSize = false, Height = 52, Dock = DockStyle.Fill, Font = Theme.FonteSubtitulo, Margin = new Padding(0, 0, 0, 8) };
+            var btnFinalizar = new BotaoAcao { Text = "FINALIZAR VENDA  (F12)", AutoSize = false, Height = 52, Dock = DockStyle.Fill, Font = Theme.FonteSubtitulo, Margin = new Padding(0, 0, 0, 8) };
             btnFinalizar.Click += (s, e) => FinalizarVenda();
             Linha(btnFinalizar);
 
             var btnLimpar = new BotaoAcao(primario: false) { Text = "Cancelar venda atual", AutoSize = false, Height = 36, Dock = DockStyle.Fill };
-            btnLimpar.Click += (s, e) => LimparVenda();
+            btnLimpar.Click += (s, e) => ConfirmarELimpar();
             Linha(btnLimpar);
 
             return scroll;
         }
 
-        private void AdicionarPagamento()
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
-            if (_numValorPagamento.Value <= 0)
-            {
-                MessageBox.Show("Informe um valor maior que zero para adicionar essa forma de pagamento.",
-                    "AG3", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-            var forma = (FormaPagamento)_cmbForma.SelectedIndex;
-            _pagamentos.Add(new VendaPagamento { FormaPagamento = forma, Valor = _numValorPagamento.Value });
-            AtualizarGridPagamentos();
+            if (keyData == Keys.F2) { _txtBusca.Focus(); _txtBusca.SelectAll(); return true; }
+            if (keyData == Keys.F12) { FinalizarVenda(); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
         }
 
         private void Buscar()
@@ -246,6 +190,8 @@ namespace AG3.App.Forms
         {
             if (_lstResultados.Items.Count > 0)
                 AdicionarProduto(((ItemResultado)_lstResultados.Items[0]).Produto, (int)_numQuantidadeAdicionar.Value);
+            else if (_txtBusca.Text.Trim().Length > 0)
+                MessageBox.Show(FindForm(), "Nenhum produto encontrado com esse código ou nome.", "AG3", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void AdicionarSelecionado()
@@ -253,8 +199,7 @@ namespace AG3.App.Forms
             if (_lstResultados.SelectedItem is ItemResultado item)
                 AdicionarProduto(item.Produto, (int)_numQuantidadeAdicionar.Value);
             else
-                MessageBox.Show("Busque e selecione um produto na lista antes de adicionar.",
-                    "AG3", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(FindForm(), "Busque e selecione um produto na lista antes de adicionar.", "AG3", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void AdicionarProduto(Produto produto, int quantidadeAdicionar)
@@ -265,7 +210,7 @@ namespace AG3.App.Forms
 
             if (quantidadeFinal > produto.QuantidadeEstoque)
             {
-                MessageBox.Show($"Estoque insuficiente para \"{produto.Nome}\" (disponível: {produto.QuantidadeEstoque}, já na venda: {quantidadeAtualNoCarrinho}).",
+                MessageBox.Show(FindForm(), $"Estoque insuficiente para \"{produto.Nome}\" (disponível: {produto.QuantidadeEstoque}, já na venda: {quantidadeAtualNoCarrinho}).",
                     "AG3", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
@@ -301,20 +246,19 @@ namespace AG3.App.Forms
             if (e.RowIndex < 0 || e.RowIndex >= _itens.Count) return;
             var nomeColuna = _gridItens.Columns[e.ColumnIndex].Name;
             var item = _itens[e.RowIndex];
+            var texto = _gridItens.Rows[e.RowIndex].Cells[e.ColumnIndex].Value?.ToString();
 
             if (nomeColuna == "Quantidade")
             {
-                var texto = _gridItens.Rows[e.RowIndex].Cells[e.ColumnIndex].Value?.ToString();
                 if (!int.TryParse(texto, out var novaQuantidade) || novaQuantidade <= 0)
                 {
                     AtualizarGridItens();
                     return;
                 }
-
                 var produto = _produtoRepo.ObterPorId(item.ProdutoId.Value);
                 if (novaQuantidade > produto.QuantidadeEstoque)
                 {
-                    MessageBox.Show($"Estoque disponível para \"{item.NomeProduto}\": {produto.QuantidadeEstoque}.",
+                    MessageBox.Show(FindForm(), $"Estoque disponível para \"{item.NomeProduto}\": {produto.QuantidadeEstoque}.",
                         "AG3", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     novaQuantidade = produto.QuantidadeEstoque;
                 }
@@ -322,9 +266,9 @@ namespace AG3.App.Forms
             }
             else if (nomeColuna == "PrecoUnitario")
             {
-                var texto = _gridItens.Rows[e.RowIndex].Cells[e.ColumnIndex].Value?.ToString();
-                if (!decimal.TryParse(texto, out var novoPreco) || novoPreco < 0)
+                if (!Formato.TentarLerValor(texto, out var novoPreco) || novoPreco <= 0)
                 {
+                    MessageBox.Show(FindForm(), "Preço inválido. Digite um valor maior que zero, por exemplo 134,90.", "AG3", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     AtualizarGridItens();
                     return;
                 }
@@ -353,8 +297,7 @@ namespace AG3.App.Forms
             _gridItens.Rows.Clear();
             foreach (var item in _itens)
             {
-                int linha = _gridItens.Rows.Add(item.CodigoProduto, item.NomeProduto, item.Quantidade, item.PrecoUnitario.ToString("0.00"), $"R$ {item.Subtotal:0.00}");
-
+                int linha = _gridItens.Rows.Add(item.CodigoProduto, item.NomeProduto, item.Quantidade, item.PrecoUnitario.ToString("N2"), $"R$ {item.Subtotal:N2}");
                 if (_precoCatalogo.TryGetValue(item, out var precoCatalogo))
                 {
                     var celaPreco = _gridItens.Rows[linha].Cells["PrecoUnitario"];
@@ -362,60 +305,25 @@ namespace AG3.App.Forms
                     else if (item.PrecoUnitario > precoCatalogo) celaPreco.Style.ForeColor = Theme.Verde;
                 }
             }
+            _gridItens.ClearSelection();
 
             var total = _itens.Sum(i => i.Subtotal);
-            _lblTotal.Text = $"Total: R$ {total:0.00}";
-            AtualizarGridPagamentos();
-        }
-
-        private void AtualizarGridPagamentos()
-        {
-            _gridPagamentos.Rows.Clear();
-            foreach (var p in _pagamentos)
-                _gridPagamentos.Rows.Add(p.FormaPagamento.Descricao(), $"R$ {p.Valor:0.00}");
-
-            var total = _itens.Sum(i => i.Subtotal);
-            var pago = _pagamentos.Sum(p => p.Valor);
-            var falta = total - pago;
-
-            _lblTotalPago.Text = $"Total pago: R$ {pago:0.00}";
-            if (falta > 0.004m)
-            {
-                _lblFalta.Text = $"Falta pagar: R$ {falta:0.00}";
-                _lblFalta.ForeColor = Theme.Vermelho;
-            }
-            else if (falta < -0.004m)
-            {
-                _lblFalta.Text = $"Troco/excedente: R$ {-falta:0.00}";
-                _lblFalta.ForeColor = Theme.AmareloEscuro;
-            }
-            else
-            {
-                _lblFalta.Text = total > 0 ? "Pagamento completo ✔" : "";
-                _lblFalta.ForeColor = Theme.Verde;
-            }
-
-            // Sugere automaticamente o valor que falta pagar, pra bastar clicar em
-            // "Adicionar esta forma de pagamento" no caso comum de uma forma só.
-            _numValorPagamento.Value = Math.Max(0, Math.Round(falta, 2));
+            _lblTotal.Text = $"Total: R$ {total:N2}";
+            _pagamento.TotalVenda = total;
         }
 
         private void FinalizarVenda()
         {
+            if (_gridItens.IsCurrentCellInEditMode) _gridItens.EndEdit();
+
             if (_itens.Count == 0)
             {
-                MessageBox.Show("Adicione ao menos um produto à venda antes de finalizar.", "AG3", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(FindForm(), "Adicione ao menos um produto à venda antes de finalizar.", "AG3", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
-
-            var totalItens = _itens.Sum(i => i.Subtotal);
-            var totalPago = _pagamentos.Sum(p => p.Valor);
-            if (Math.Abs(totalPago - totalItens) > 0.01m)
+            if (!_pagamento.TentarObterPagamentosFinais(out var pagamentos, out var troco, out var erro))
             {
-                MessageBox.Show(
-                    $"O pagamento ainda não bate com o total da venda.\n\nTotal da venda: R$ {totalItens:0.00}\nTotal pago: R$ {totalPago:0.00}\n\n" +
-                    "Adicione a(s) forma(s) de pagamento que faltam (o campo \"Valor\" já sugere o valor que falta) e clique em \"Adicionar esta forma de pagamento\".",
-                    "AG3 — Pagamento incompleto", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(FindForm(), erro, "AG3 — Pagamento incompleto", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
@@ -423,63 +331,51 @@ namespace AG3.App.Forms
             {
                 ClienteNome = string.IsNullOrWhiteSpace(_txtCliente.Text) ? null : _txtCliente.Text.Trim(),
                 Itens = _itens.ToList(),
-                Pagamentos = _pagamentos.ToList()
+                Pagamentos = pagamentos
             };
 
             try
             {
                 var vendaGravada = _vendaService.FinalizarVenda(venda);
-                MessageBox.Show($"Venda nº {vendaGravada.NumeroVenda} registrada com sucesso!\nEstoque atualizado.", "AG3",
-                    MessageBoxButtons.OK, MessageBoxIcon.Information);
-                PerguntarEEmitirRecibo(vendaGravada);
+                MessageBox.Show(FindForm(), $"Venda nº {vendaGravada.NumeroVenda} registrada com sucesso!\nEstoque atualizado." +
+                    (troco > 0 ? $"\n\nTROCO: R$ {troco:N2}" : ""), "AG3", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Recibo.PerguntarEEmitir(FindForm(), vendaGravada);
                 LimparVenda();
             }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.Message, "AG3 — Não foi possível concluir a venda",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(FindForm(), ex.Message, "AG3 — Não foi possível concluir a venda", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
 
-        private void PerguntarEEmitirRecibo(Venda venda)
+        private void ConfirmarELimpar()
         {
-            var resposta = MessageBox.Show("EMITIR RECIBO DO CLIENTE?\n\nO arquivo é salvo na pasta Downloads para você encaminhar ao cliente depois.",
-                "AG3", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-            if (resposta != DialogResult.Yes) return;
-
-            try
-            {
-                var loja = new ConfiguracaoRepository().ObterLojaConfig();
-                var pastaDownloads = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "Recibos AG3");
-                var caminho = new ReciboPdfService().GerarArquivo(venda, loja, pastaDownloads, MainForm.CaminhoLogo);
-
-                MessageBox.Show("Recibo salvo em:\n" + caminho, "AG3", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(caminho) { UseShellExecute = true });
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show("A venda foi registrada, mas houve um erro ao gerar o recibo em PDF:\n" + ex.Message,
-                    "AG3", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
+            if (_itens.Count > 0 &&
+                MessageBox.Show(FindForm(), "Cancelar a venda atual? Os itens adicionados serão descartados.", "AG3",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                return;
+            LimparVenda();
         }
 
         private void LimparVenda()
         {
             _itens.Clear();
             _precoCatalogo.Clear();
-            _pagamentos.Clear();
             _txtCliente.Clear();
+            _pagamento.Limpar();
             AtualizarGridItens();
+            _txtBusca.Focus();
         }
 
-        public void AtualizarDados() => LimparVenda();
+        // Não limpa a venda ao voltar para esta tela: se o funcionário sair no meio de uma
+        // venda (para consultar o estoque, por exemplo), os itens continuam lá.
+        public void AtualizarDados() => _txtBusca.Focus();
 
         private class ItemResultado
         {
             public Produto Produto { get; }
             public ItemResultado(Produto produto) => Produto = produto;
-            public override string ToString() => $"{Produto.Codigo} — {Produto.Nome} ({Produto.Tamanho}) — R$ {Produto.PrecoVenda:0.00} — estoque: {Produto.QuantidadeEstoque}";
+            public override string ToString() => $"{Produto.Codigo} — {Produto.Nome} ({Produto.Tamanho}) — R$ {Produto.PrecoVenda:N2} — estoque: {Produto.QuantidadeEstoque}";
         }
     }
 }
